@@ -1,9 +1,17 @@
 import type { Db } from './db.js'
-import { DEFAULT_HOME, DEFAULT_PLACE, DEFAULT_SCREEN_IDLE_MINUTES, type HomePlace, type Place } from './config.js'
+import {
+  DEFAULT_COMIC_FEED,
+  DEFAULT_HOME,
+  DEFAULT_PLACE,
+  DEFAULT_SCREEN_IDLE_MINUTES,
+  type HomePlace,
+  type Place,
+} from './config.js'
 
 const PLACE_KEY = 'weather.place'
 const HOME_KEY = 'map.home'
 const SCREEN_IDLE_KEY = 'screen.idleMinutes'
+const COMIC_KEY = 'comic.feed'
 
 /**
  * Dónde está casa, para el mapa: la referencia de «a 1,2 km de casa». Vive en la
@@ -153,3 +161,56 @@ export function parseScreenIdleMinutes(input: unknown): number {
 
   return minutos
 }
+
+/**
+ * El feed de la viñeta del día. Es un ajuste del dispositivo, no del código: en una
+ * casa querrán Dilbert y en otra cualquier otra tira, y cambiarlo no debe obligar a
+ * tocar el repositorio. Sin ajuste, el feed de ejemplo (`DEFAULT_COMIC_FEED`).
+ */
+export function getComicFeed(db: Db): string {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(COMIC_KEY) as
+    | { value: string }
+    | undefined
+
+  if (!row) return DEFAULT_COMIC_FEED
+
+  try {
+    return parseComicFeed(JSON.parse(row.value))
+  } catch {
+    return DEFAULT_COMIC_FEED
+  }
+}
+
+export function setComicFeed(db: Db, input: unknown): string {
+  const feed = parseComicFeed(input)
+  db.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).run(COMIC_KEY, JSON.stringify(feed), Date.now())
+  return feed
+}
+
+/** Admite la URL suelta o el objeto `{feed}`. Solo http y https. */
+export function parseComicFeed(input: unknown): string {
+  const raw =
+    typeof input === 'object' && input !== null ? (input as Record<string, unknown>).feed : input
+
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error('comic.feed tiene que ser una URL')
+  }
+
+  const text = raw.trim()
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    throw new Error('comic.feed no es una URL válida')
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('comic.feed tiene que empezar por http o https')
+  }
+
+  return text
+}
+

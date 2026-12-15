@@ -258,3 +258,23 @@ export interface PdfResponse {
   reason: AgendaReason | null
   meta: { source: string; fetchedAt: string; ttlSeconds: number }
 }
+
+/* --- la viñeta del día --------------------------------------------------- */
+
+export interface Comic {
+  feed: string
+  title: string
+  /** Página de la viñeta en el sitio original. */
+  strip: string | null
+  date: string | null
+  /** URL absoluta de la imagen en el origen (el panel usa `/api/comic/image`). */
+  image: string
+  imageKey: string
+}
+
+export interface ComicResponse {
+  comic: Comic | null
+  reason: AgendaReason | null
+  meta: { source: string; fetchedAt: string; expiresAt: string; ttlSeconds: number; stale: boolean }
+}
+

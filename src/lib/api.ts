@@ -1,5 +1,6 @@
 import type {
   CalendarResponse,
+  ComicResponse,
   LocationsResponse,
   NewsResponse,
   PdfResponse,
@@ -95,4 +96,8 @@ export function fetchLocations(signal?: AbortSignal): Promise<LocationsResponse>
 
 export function fetchPdf(signal?: AbortSignal): Promise<PdfResponse> {
   return getJson<PdfResponse>('/api/pdf', signal)
+}
+
+export function fetchComic(signal?: AbortSignal): Promise<ComicResponse> {
+  return getJson<ComicResponse>('/api/comic', signal)
 }

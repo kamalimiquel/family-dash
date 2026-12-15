@@ -7,6 +7,7 @@ import { databaseInfo, openDatabase } from './db.js'
 import { googleStatus } from './google/auth.js'
 import { createAgendaRouter } from './routes/agenda.js'
 import { createAgentsRouter } from './routes/agents.js'
+import { createComicRouter } from './routes/comic.js'
 import { createGoogleRouter } from './routes/google.js'
 import { createKioskRouter } from './routes/kiosk.js'
 import { createLocationsRouter } from './routes/locations.js'
@@ -42,6 +43,7 @@ app.use('/api', createSettingsRouter(db))
 app.use('/api', createGoogleRouter(db))
 app.use('/api', createAgendaRouter(db))
 app.use('/api', createNewsRouter(db))
+app.use('/api', createComicRouter(db))
 app.use('/api', createLocationsRouter(db))
 app.use('/api', createAgentsRouter(db, room))
 app.use('/api', createPdfRouter(db))

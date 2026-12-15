@@ -37,5 +37,8 @@ export const RADAR_REFRESH_MS = 5 * 60 * 1000
 /** Cada cuánto se vuelve a mirar si ha cambiado el PDF de la carpeta compartida. */
 export const PDF_REFRESH_MS = 5 * 60 * 1000
 
+/** Cada cuánto se le vuelve a pedir la viñeta al backend (que cachea 30 min). */
+export const COMIC_REFRESH_MS = 15 * 60 * 1000
+
 /* Los colores del fondo animado (violeta/azul) viven en `App.css`: son estilo,
    no configuración. */

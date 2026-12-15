@@ -899,14 +899,16 @@
 
 /* --- widget 4: el PDF de la carpeta compartida --------------------------- */
 
-.widget--pdf {
+.widget--pdf,
+.widget--comic {
   grid-area: menu;
   align-items: stretch;
   text-align: left;
   cursor: pointer;
 }
 
-.widget--pdf[data-disabled='true'] {
+.widget--pdf[data-disabled='true'],
+.widget--comic[data-disabled='true'] {
   cursor: default;
 }
 
@@ -945,6 +947,45 @@
 }
 
 .pdf__empty {
+  margin: auto;
+  font-size: var(--t-body);
+  color: var(--ink-faint);
+}
+
+/* --- widget 4bis: la viñeta del día (mismo hueco que el menú) ----------- */
+
+.comic__date {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-meta);
+  color: var(--ink-faint);
+}
+
+/* La tira se enseña entera y sin deformar: el ancho es el de la tarjeta y el alto
+   sale de la imagen (`height: auto`). `object-fit: contain` con `max-height` es la
+   red para las tiras muy altas (viñetas de domingo, tres filas). */
+.comic__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comic__img {
+  flex: none;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--sp-1);
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+
+.comic__empty {
   margin: auto;
   font-size: var(--t-body);
   color: var(--ink-faint);
@@ -1002,6 +1043,31 @@
   min-height: 0;
   max-width: 100%;
   max-height: 100%;
+  object-fit: contain;
+  border-radius: 0.35rem;
+  background: #fff;
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.6);
+}
+
+/* La viñeta ampliada: **toda la anchura de la pantalla** y el alto que pida su
+   proporción (`height: auto`). El `max-height` con `object-fit: contain` es solo la
+   red para tiras tan altas que no caben: nunca deforma, recorta el aire. */
+/* Sin relleno lateral a propósito: la viñeta tiene que ocupar TODA la anchura de la
+   pantalla. El aire solo va arriba y abajo, y la barra recupera su margen. */
+.viewer--comic {
+  padding: clamp(0.5rem, 1.6vmin, 1.2rem) 0;
+  gap: clamp(0.4rem, 1.2vmin, 0.9rem);
+}
+
+.viewer--comic .viewer__bar,
+.viewer--comic .viewer__hint {
+  padding-inline: clamp(0.6rem, 2vmin, 1.4rem);
+}
+
+.viewer__comic {
+  width: 100%;
+  height: auto;
+  max-height: calc(100vh - 8vmin);
   object-fit: contain;
   border-radius: 0.35rem;
   background: #fff;
@@ -1751,7 +1817,8 @@
 /* El menú: el ancho de la agenda y el alto de su fila (12 cm). Sin alto propio: si
    se lo diéramos, se quedaría corto dentro de la fila y las dos tarjetas de al lado
    no medirían lo mismo, que es justo lo que no debe pasar. */
-.widget--pdf {
+.widget--pdf,
+.widget--comic {
   container-type: size;
   overflow: hidden;
 }
@@ -1981,7 +2048,8 @@
 
   /* Sin alto no cabe ni la franja de noticias ni el menú: fuera antes que a medias. */
   .news-strip,
-  .widget--pdf {
+  .widget--pdf,
+  .widget--comic {
     display: none;
   }
 }
@@ -2013,7 +2081,8 @@
   }
 
   .widget--tasks,
-  .widget--pdf {
+  .widget--pdf,
+  .widget--comic {
     width: auto;
     height: auto;
     overflow: visible;

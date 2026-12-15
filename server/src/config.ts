@@ -59,6 +59,25 @@ export const PORTAL_TTL_MS = Number(process.env.PORTAL_TTL_MS ?? 30 * 60 * 1000)
 export const LOCATIONS_TTL_MS = Number(process.env.LOCATIONS_TTL_MS ?? 2 * 60 * 1000)
 
 /**
+ * La viñeta del día. El feed se publica una vez al día, así que media hora de caché
+ * sobra: el panel cambia de viñeta en cuanto el feed trae la siguiente.
+ */
+export const COMIC_TTL_MS = Number(process.env.COMIC_TTL_MS ?? 30 * 60 * 1000)
+
+/**
+ * El feed de la viñeta. Es un ajuste del dispositivo (`comic.feed`), igual que la
+ * localidad o las fuentes: aquí solo va el valor de ejemplo del repositorio.
+ */
+export const DEFAULT_COMIC_FEED = process.env.COMIC_FEED ?? 'https://www.comicsrss.com/rss/dilbert.rss'
+
+/** El feed de la viñeta es un XML pequeño; la imagen, unos cientos de kB. */
+export const COMIC_TIMEOUT_MS = Number(process.env.COMIC_TIMEOUT_MS ?? 15 * 1000)
+export const COMIC_MAX_BYTES = Number(process.env.COMIC_MAX_BYTES ?? 512 * 1024)
+export const COMIC_IMAGE_MAX_BYTES = Number(process.env.COMIC_IMAGE_MAX_BYTES ?? 8 * 1024 * 1024)
+
+
+
+/**
  * Fichero de cookies de Google (formato Netscape) para leer las ubicaciones
  * compartidas. Vive en `data/`, que no viaja en el despliegue ni al repositorio.
  */

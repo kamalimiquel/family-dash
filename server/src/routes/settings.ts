@@ -2,6 +2,7 @@ import { Router } from 'express'
 import type { Db } from '../db.js'
 import {
   DEFAULT_AGENDA_TARGET,
+  DEFAULT_COMIC_FEED,
   DEFAULT_HOME,
   DEFAULT_NEWS_SOURCES,
   DEFAULT_PDF_SOURCE,
@@ -10,7 +11,16 @@ import {
 } from '../config.js'
 import { getNewsSources, setNewsSources } from '../news/sources.js'
 import { getPdfSource, setPdfSource } from '../pdf/source.js'
-import { getHome, getPlace, getScreenIdleMinutes, setHome, setPlace, setScreenIdleMinutes } from '../settings.js'
+import {
+  getComicFeed,
+  getHome,
+  getPlace,
+  getScreenIdleMinutes,
+  setComicFeed,
+  setHome,
+  setPlace,
+  setScreenIdleMinutes,
+} from '../settings.js'
 import { getAgendaTarget, setAgendaTarget } from '../google/target.js'
 
 /**
@@ -31,6 +41,7 @@ export function createSettingsRouter(db: Db): Router {
       agenda: getAgendaTarget(db),
       home: getHome(db),
       screen: { idleMinutes: getScreenIdleMinutes(db) },
+      comic: { feed: getComicFeed(db) },
       defaults: {
         place: DEFAULT_PLACE,
         news: DEFAULT_NEWS_SOURCES,
@@ -38,6 +49,7 @@ export function createSettingsRouter(db: Db): Router {
         agenda: DEFAULT_AGENDA_TARGET,
         home: DEFAULT_HOME,
         screen: { idleMinutes: DEFAULT_SCREEN_IDLE_MINUTES },
+        comic: { feed: DEFAULT_COMIC_FEED },
       },
     })
   })
@@ -51,6 +63,7 @@ export function createSettingsRouter(db: Db): Router {
           agenda?: unknown
           home?: unknown
           screen?: unknown
+          comic?: unknown
         }
       | undefined
 
@@ -61,9 +74,12 @@ export function createSettingsRouter(db: Db): Router {
         body.pdf === undefined &&
         body.agenda === undefined &&
         body.home === undefined &&
-        body.screen === undefined)
+        body.screen === undefined &&
+        body.comic === undefined)
     ) {
-      res.status(400).json({ error: 'bad_request', message: 'Falta place, news, pdf, agenda, home o screen' })
+      res
+        .status(400)
+        .json({ error: 'bad_request', message: 'Falta place, news, pdf, agenda, home, screen o comic' })
       return
     }
 
@@ -75,6 +91,7 @@ export function createSettingsRouter(db: Db): Router {
         agenda?: unknown
         home?: unknown
         screen?: unknown
+        comic?: unknown
       } = {}
       if (body.news !== undefined) answer.news = setNewsSources(db, body.news)
       if (body.pdf !== undefined) answer.pdf = setPdfSource(db, body.pdf)
@@ -84,6 +101,7 @@ export function createSettingsRouter(db: Db): Router {
       if (body.screen !== undefined) {
         answer.screen = { idleMinutes: setScreenIdleMinutes(db, body.screen) }
       }
+      if (body.comic !== undefined) answer.comic = { feed: setComicFeed(db, body.comic) }
       res.json(answer)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
