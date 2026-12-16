@@ -1,26 +1,42 @@
 import { createHash } from 'node:crypto'
+import https from 'node:https'
 import { getOrFetch } from '../cache.js'
 import {
+  COMIC_ARCHIVE_TIMEOUT_MS,
+  COMIC_FIRST,
   COMIC_IMAGE_MAX_BYTES,
-  COMIC_MAX_BYTES,
-  COMIC_TIMEOUT_MS,
+  COMIC_LAST,
+  COMIC_STRIP_TTL_MS,
   COMIC_TTL_MS,
 } from '../config.js'
 import type { Db } from '../db.js'
 import { isMock } from '../mock.js'
-import { decodeEntities, cleanText } from '../news/rss.js'
-import { getComicFeed } from '../settings.js'
+import { getComicAnchor } from '../settings.js'
 
-/** La viñeta del día, ya resuelta a una imagen que el panel puede enseñar. */
+/**
+ * La viñeta del día, sacada del archivo de Dilbert (1989-04-16 → 2023-03-12).
+ *
+ * La idea es la de github.com/rharish101/dilbert-viewer: Dilbert ya no se publica, pero
+ * cada tira sigue localizable por su fecha, así que el panel **recorre el archivo en
+ * orden**, una viñeta por día, empezando por la primera de todas (domingo 16 de abril de
+ * 1989) y volviendo al principio cuando se acaba el archivo.
+ *
+ * El original es un raspador en Rust que pide la página del día a la Wayback Machine;
+ * aquí se hace lo mismo (dilbert.com ya no sirve el archivo): se pide la página archivada
+ * de `strip/<fecha>` y se saca de ella la imagen de `assets.amuniversal.com`. Cada fecha
+ * resuelta se guarda 30 días en la caché de SQLite, así que solo se paga la primera vez.
+ */
 export interface Comic {
-  /** Feed del que sale (el ajuste del dispositivo). */
-  feed: string
-  /** Título tal cual lo publica el feed (suele llevar la fecha dentro). */
+  /** Día del archivo, en ISO (YYYY-MM-DD). */
+  date: string
+  /** Puesto en la rotación: 0 = 1989-04-16. */
+  offset: number
+  /** Cuántas tiras tiene el archivo entero. */
+  total: number
+  /** Título para la pantalla, ya en castellano. */
   title: string
-  /** Página de la viñeta en el sitio original, para poder abrirla. */
+  /** Página de la tira en el archivo, para poder abrirla. */
   strip: string | null
-  /** Fecha de publicación en ISO 8601, o null si el feed no la traía. */
-  date: string | null
   /** URL absoluta de la imagen en el origen. */
   image: string
   /** Huella corta de esa URL: rompe la caché del navegador cuando cambia la viñeta. */
@@ -34,7 +50,7 @@ export interface ComicReason {
 
 export interface ComicSnapshot {
   comic: Comic | null
-  /** Por qué no hay viñeta (feed caído, sin imagen…), para decirlo en pantalla. */
+  /** Por qué no hay viñeta (archivo caído, fecha sin tira…), para decirlo en pantalla. */
   reason: ComicReason | null
   meta: {
     source: string
@@ -48,150 +64,244 @@ export interface ComicSnapshot {
 
 const UA = 'FamilyDashboard/1.0 (panel familiar)'
 
-const cacheKey = (feed: string): string => `comic:${createHash('sha1').update(feed).digest('hex').slice(0, 12)}`
+/** Día absoluto desde la época, en UTC: aritmética de fechas sin sustos de husos. */
+const dayNumber = (iso: string): number => {
+  const [year = 0, month = 1, day = 1] = iso.split('-').map(Number)
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
+}
+
+const isoFromDayNumber = (value: number): string =>
+  new Date(value * 86_400_000).toISOString().slice(0, 10)
+
+/** El día de HOY en la hora local del aparato (la viñeta cambia a medianoche local). */
+const todayIso = (): string => new Date().toLocaleDateString('sv-SE')
+
+const TOTAL = dayNumber(COMIC_LAST) - dayNumber(COMIC_FIRST) + 1
+
+const modulo = (value: number, base: number): number => ((value % base) + base) % base
 
 const hash = (value: string): string => createHash('sha1').update(value).digest('hex').slice(0, 12)
 
-/** Primera `<item>` del feed, en crudo (los feeds de viñetas traen una sola). */
-function firstItem(xml: string): string {
-  return xml.match(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/i)?.[1] ?? ''
+/**
+ * El día del archivo que toca hoy: una tira por día desde el ancla, en orden, y al llegar
+ * al final del archivo se vuelve a la primera.
+ */
+export function stripDayFor(today: string, anchor: string): { date: string; offset: number } {
+  const offset = modulo(dayNumber(today) - dayNumber(anchor), TOTAL)
+  return { date: isoFromDayNumber(dayNumber(COMIC_FIRST) + offset), offset }
 }
 
-const innerTag = (block: string, name: string): string | null => {
-  const match = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i'))
-  return match?.[1] ?? null
+const prettyDate = (iso: string): string => {
+  const [year = 0, month = 1, day = 1] = iso.split('-').map(Number)
+  const text = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('es-ES', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Petición de texto **con `node:https`, no con `fetch`**.
+ *
+ * La Wayback Machine contesta `429` a la huella TLS de `fetch` (undici) —da igual la
+ * cabecera que se mande— y en cambio atiende a la de `node:https`/curl. Comprobado el
+ * 16 dic 2026 en la Pi y en el portátil: mismo URL, mismo UA, `fetch` → 429 y
+ * `node:https` → 302. Por eso esta parte no usa `fetch`.
+ *
+ * Sigue las redirecciones a mano (la Wayback devuelve 302 a la instantánea concreta),
+ * pide la respuesta sin comprimir y reintenta si el archivo rate-limita.
+ */
+function httpsText(
+  url: string,
+  accept: string,
+  hop = 0,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const request = https.get(
+      url,
+      { headers: { 'user-agent': UA, accept, 'accept-encoding': 'identity' } },
+      (response) => {
+        const status = response.statusCode ?? 0
+        const location = response.headers.location
+
+        if (status >= 300 && status < 400 && location && hop < 4) {
+          response.resume()
+          resolve(httpsText(new URL(location, url).toString(), accept, hop + 1))
+          return
+        }
+
+        let body = ''
+        response.setEncoding('utf8')
+        response.on('data', (chunk: string) => (body += chunk))
+        response.on('end', () => resolve({ status, body }))
+      },
+    )
+
+    request.on('error', reject)
+    request.setTimeout(COMIC_ARCHIVE_TIMEOUT_MS, () => request.destroy(new Error('timeout')))
+  })
+}
+
+async function fetchText(url: string, accept: string, attempt = 1): Promise<string> {
+  const { status, body } = await httpsText(url, accept)
+
+  if ((status === 429 || status >= 500) && attempt < 3) {
+    await sleep(3000 * attempt)
+    return fetchText(url, accept, attempt + 1)
+  }
+
+  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`)
+  return body
+}
+
+/** La imagen de la tira, dentro de la página archivada. */
+function imageOf(html: string): string | null {
+  const direct = html.match(/assets\.amuniversal\.com\/([A-Za-z0-9]+)/)
+  if (direct?.[1]) return `https://assets.amuniversal.com/${direct[1]}`
+
+  const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+  return og?.[1] ? og[1] : null
 }
 
 /**
- * La imagen de la viñeta. En los feeds de comicsrss viene dentro de `<description>`
- * (CDATA con un `<img>`), pero también se acepta `<media:content>` y `<enclosure>`,
- * que es como la publican otros generadores.
+ * Resuelve una fecha del archivo. Primero el atajo de la Wayback Machine (que redirige a
+ * la instantánea más cercana) y, si esa página no trae imagen, el CDX con un timestamp
+ * concreto, que es lo que hace el visor original.
  */
-function imageOf(block: string): string | null {
-  const candidates: string[] = []
-
-  for (const tag of ['description', 'content:encoded', 'summary', 'content']) {
-    const inner = innerTag(block, tag)
-    if (inner) candidates.push(decodeEntities(inner))
-  }
-
-  // `<media:content url="…">` y `<enclosure url="…">` no llevan cuerpo: van en atributos.
-  for (const tag of ['media:content', 'enclosure', 'media:thumbnail']) {
-    const match = block.match(new RegExp(`<${tag}\\b[^>]*\\burl=["']([^"']+)["']`, 'i'))
-    if (match?.[1]) candidates.push(decodeEntities(match[1]))
-  }
-
-  for (const candidate of candidates) {
-    const match = candidate.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i)
-    if (match?.[1]) return match[1].trim()
-  }
-
-  return null
-}
-
-async function download(feed: string): Promise<Comic> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), COMIC_TIMEOUT_MS)
+async function downloadStrip(date: string): Promise<Omit<Comic, 'offset' | 'total' | 'title'>> {
+  const pageUrl = `https://dilbert.com/strip/${date}`
 
   try {
-    const response = await fetch(feed, {
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        'user-agent': UA,
-        accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5',
-      },
-    })
-
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-
-    const xml = (await response.text()).slice(0, COMIC_MAX_BYTES)
-    const block = firstItem(xml)
-    if (!block) throw new Error('el feed no traía ninguna viñeta')
-
-    const src = imageOf(block)
-    if (!src) throw new Error('la viñeta no traía imagen')
-
-    // Algunos feeds dan la ruta relativa al propio dominio del feed.
-    const image = new URL(src, feed).toString()
-    const dateText = cleanText(innerTag(block, 'pubDate') ?? innerTag(block, 'updated') ?? '')
-    const parsed = dateText ? new Date(dateText) : null
-
-    return {
-      feed,
-      title: cleanText(innerTag(block, 'title') ?? ''),
-      strip: cleanText(innerTag(block, 'link') ?? '') || null,
-      date: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null,
-      image,
-      imageKey: hash(image),
-    }
-  } finally {
-    clearTimeout(timer)
+    const html = await fetchText(`https://web.archive.org/web/2018/${pageUrl}`, 'text/html')
+    const image = imageOf(html)
+    if (image) return { date, strip: pageUrl, image, imageKey: hash(image) }
+  } catch {
+    /* se prueba el camino del CDX */
   }
+
+  const cdx = await fetchText(
+    `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(pageUrl)}` +
+      '&fl=timestamp&filter=statuscode:^2&limit=-1&to=20230312',
+    'text/plain',
+  )
+  const stamps = cdx.split('\n').map((line) => line.trim()).filter(Boolean)
+  const stamp = stamps[stamps.length - 1]
+
+  if (stamp) {
+    const html = await fetchText(`https://web.archive.org/web/${stamp}/${pageUrl}`, 'text/html')
+    const image = imageOf(html)
+    if (image) return { date, strip: pageUrl, image, imageKey: hash(image) }
+  }
+
+  throw new Error(`no hay tira archivada para ${date}`)
+}
+
+/** Una fecha del archivo con su imagen; cacheada en SQLite 30 días. */
+async function resolveDate(db: Db, date: string): Promise<Omit<Comic, 'offset' | 'total' | 'title'>> {
+  const key = `comic:strip:${date}`
+  const result = await getOrFetch(db, key, COMIC_STRIP_TTL_MS, () => downloadStrip(date), 'archive')
+  return result.value
+}
+
+/**
+ * La tira que toca hoy. Si la fecha exacta no tiene viñeta (el archivo tiene huecos), se
+ * busca el día más cercano dentro de la misma semana antes de darse por vencido.
+ */
+async function resolveWithFallback(
+  db: Db,
+  start: { date: string; offset: number },
+): Promise<{ strip: Awaited<ReturnType<typeof resolveDate>>; offset: number }> {
+  let lastError: unknown = null
+
+  for (const step of [0, 1, -1, 2, -2, 3, -3, 7, -7]) {
+    const offset = modulo(start.offset + step, TOTAL)
+    const date = isoFromDayNumber(dayNumber(COMIC_FIRST) + offset)
+    try {
+      const strip = await resolveDate(db, date)
+      return { strip, offset }
+    } catch (error) {
+      lastError = error
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('sin tiras en el archivo')
 }
 
 /** Viñeta de ejemplo para las capturas del repositorio (`DASH_MOCK=1`). */
-function mockComic(feed: string): Comic {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300">
-  <rect width="900" height="300" fill="#f4f1e8"/>
-  <g fill="none" stroke="#20242c" stroke-width="4">
-    <rect x="8" y="8" width="288" height="284"/><rect x="304" y="8" width="288" height="284"/>
-    <rect x="600" y="8" width="292" height="284"/>
+function mockComic(offset: number): Comic {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520">
+  <rect width="1200" height="520" fill="#f4f1e8"/>
+  <g fill="none" stroke="#20242c" stroke-width="5">
+    <rect x="8" y="8" width="388" height="504"/><rect x="404" y="8" width="388" height="504"/>
+    <rect x="800" y="8" width="392" height="504"/>
   </g>
-  <g fill="#20242c" font-family="Helvetica, Arial, sans-serif" font-size="26">
-    <text x="30" y="70">Viñeta de ejemplo</text>
-    <text x="326" y="70">para las capturas</text>
-    <text x="622" y="70">del repositorio</text>
+  <g fill="#20242c" font-family="Helvetica, Arial, sans-serif" font-size="34">
+    <text x="40" y="90">Viñeta de ejemplo</text>
+    <text x="436" y="90">del archivo</text>
+    <text x="832" y="90">de Dilbert</text>
   </g>
-  <g fill="#7d8798"><circle cx="90" cy="200" r="34"/><circle cx="200" cy="210" r="26"/>
-  <circle cx="420" cy="200" r="34"/><circle cx="520" cy="212" r="24"/>
-  <circle cx="700" cy="200" r="34"/><circle cx="800" cy="212" r="24"/></g>
+  <g fill="#7d8798"><circle cx="120" cy="300" r="46"/><circle cx="260" cy="312" r="34"/>
+  <circle cx="520" cy="300" r="46"/><circle cx="660" cy="312" r="34"/>
+  <circle cx="920" cy="300" r="46"/><circle cx="1060" cy="312" r="34"/></g>
 </svg>`
   const image = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
   return {
-    feed,
+    date: isoFromDayNumber(dayNumber(COMIC_FIRST) + offset),
+    offset,
+    total: TOTAL,
     title: 'Viñeta de ejemplo',
     strip: null,
-    date: new Date().toISOString(),
     image,
     imageKey: hash(image),
   }
 }
 
 export async function getComic(db: Db, options: { refresh?: boolean } = {}): Promise<ComicSnapshot> {
-  const feed = getComicFeed(db)
-  const key = cacheKey(feed)
+  const anchor = getComicAnchor(db)
+  const { date, offset } = stripDayFor(todayIso(), anchor)
+  const expires = new Date(Date.now() + COMIC_TTL_MS).toISOString()
 
   if (options.refresh) {
-    db.prepare('DELETE FROM cache WHERE key = ?').run(key)
+    // Al refrescar se olvida la resolución de ESTA fecha (las tiras ya resueltas no se tocan).
+    db.prepare('DELETE FROM cache WHERE key = ?').run(`comic:strip:${date}`)
   }
 
   if (isMock()) {
     return {
-      comic: mockComic(feed),
+      comic: mockComic(offset),
       reason: null,
       meta: {
         source: 'mock',
         cached: false,
         stale: false,
         fetchedAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + COMIC_TTL_MS).toISOString(),
+        expiresAt: expires,
         ttlSeconds: Math.round(COMIC_TTL_MS / 1000),
       },
     }
   }
 
   try {
-    const result = await getOrFetch<Comic>(db, key, COMIC_TTL_MS, () => download(feed), 'rss')
+    const { strip, offset: realOffset } = await resolveWithFallback(db, { date, offset })
     return {
-      comic: result.value,
+      comic: {
+        ...strip,
+        offset: realOffset,
+        total: TOTAL,
+        title: `Dilbert · ${prettyDate(strip.date)}`,
+      },
       reason: null,
       meta: {
-        source: 'rss',
-        cached: result.cached,
-        stale: result.stale,
-        fetchedAt: new Date(result.fetchedAt).toISOString(),
-        expiresAt: new Date(result.expiresAt).toISOString(),
+        source: 'archive',
+        cached: false,
+        stale: false,
+        fetchedAt: new Date().toISOString(),
+        expiresAt: expires,
         ttlSeconds: Math.round(COMIC_TTL_MS / 1000),
       },
     }
@@ -203,11 +313,11 @@ export async function getComic(db: Db, options: { refresh?: boolean } = {}): Pro
         message: error instanceof Error ? error.message : String(error),
       },
       meta: {
-        source: 'rss',
+        source: 'archive',
         cached: false,
         stale: false,
         fetchedAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + COMIC_TTL_MS).toISOString(),
+        expiresAt: expires,
         ttlSeconds: Math.round(COMIC_TTL_MS / 1000),
       },
     }
@@ -217,14 +327,14 @@ export async function getComic(db: Db, options: { refresh?: boolean } = {}): Pro
 /** Bytes de la imagen de la viñeta (el servidor la reenvía: el kiosco no habla con terceros). */
 const imageCache = new Map<string, { body: Buffer; type: string; at: number }>()
 const IMAGE_TTL_MS = 6 * 60 * 60 * 1000
-const IMAGE_CACHE_MAX = 4
+const IMAGE_CACHE_MAX = 8
 
 export async function getComicImage(comic: Comic): Promise<{ body: Buffer; type: string } | null> {
   const cached = imageCache.get(comic.imageKey)
   if (cached && Date.now() - cached.at < IMAGE_TTL_MS) return cached
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), COMIC_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), COMIC_ARCHIVE_TIMEOUT_MS)
 
   try {
     const response = await fetch(comic.image, {
@@ -238,10 +348,9 @@ export async function getComicImage(comic: Comic): Promise<{ body: Buffer; type:
     const buffer = Buffer.from(await response.arrayBuffer())
     if (buffer.byteLength > COMIC_IMAGE_MAX_BYTES) throw new Error('la imagen es demasiado grande')
 
-    const type = response.headers.get('content-type') ?? 'image/png'
+    const type = response.headers.get('content-type') ?? 'image/gif'
     const entry = { body: buffer, type, at: Date.now() }
 
-    // Cuatro viñetas en memoria: la de hoy, la de ayer y poco más.
     while (imageCache.size >= IMAGE_CACHE_MAX) {
       const oldest = [...imageCache.entries()].sort((a, b) => a[1].at - b[1].at)[0]
       if (!oldest) break

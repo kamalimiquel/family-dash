@@ -9,11 +9,17 @@ const REASON_TEXT: Record<string, string> = {
 
 const imageUrl = (key: string): string => `/api/comic/image?v=${encodeURIComponent(key)}`
 
+/** La fecha de la tira, en corto: «16 abr 1989» (son tiras de archivo, el año importa). */
 const dateText = (iso: string | null): string => {
   if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })
+  const [year, month, day] = iso.split('-').map(Number)
+  if (!year || !month || !day) return ''
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('es-ES', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
 }
 
 /**

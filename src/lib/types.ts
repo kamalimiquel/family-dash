@@ -262,11 +262,15 @@ export interface PdfResponse {
 /* --- la viñeta del día --------------------------------------------------- */
 
 export interface Comic {
-  feed: string
+  /** Día del archivo, en ISO (YYYY-MM-DD). */
+  date: string
+  /** Puesto en la rotación diaria: 0 = la tira del 1989-04-16. */
+  offset: number
+  /** Cuántas tiras tiene el archivo entero. */
+  total: number
   title: string
-  /** Página de la viñeta en el sitio original. */
+  /** Página de la viñeta en el archivo. */
   strip: string | null
-  date: string | null
   /** URL absoluta de la imagen en el origen (el panel usa `/api/comic/image`). */
   image: string
   imageKey: string

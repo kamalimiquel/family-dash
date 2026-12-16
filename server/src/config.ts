@@ -59,23 +59,29 @@ export const PORTAL_TTL_MS = Number(process.env.PORTAL_TTL_MS ?? 30 * 60 * 1000)
 export const LOCATIONS_TTL_MS = Number(process.env.LOCATIONS_TTL_MS ?? 2 * 60 * 1000)
 
 /**
- * La viñeta del día. El feed se publica una vez al día, así que media hora de caché
- * sobra: el panel cambia de viñeta en cuanto el feed trae la siguiente.
+ * La viñeta del día sale del archivo de Dilbert (1989-04-16 → 2023-03-12), recorrido en
+ * orden: una tira por día. Es la idea de github.com/rharish101/dilbert-viewer, cuyas
+ * constantes se copian aquí (primera y última tira publicadas).
  */
-export const COMIC_TTL_MS = Number(process.env.COMIC_TTL_MS ?? 30 * 60 * 1000)
+export const COMIC_FIRST = process.env.COMIC_FIRST ?? '1989-04-16'
+export const COMIC_LAST = process.env.COMIC_LAST ?? '2023-03-12'
 
 /**
- * El feed de la viñeta. Es un ajuste del dispositivo (`comic.feed`), igual que la
- * localidad o las fuentes: aquí solo va el valor de ejemplo del repositorio.
+ * El día en que la rotación vale 0 (o sea, el día en que se enseña la tira del
+ * 1989-04-16). Es un ajuste del dispositivo (`comic.anchor`): fijo para que la misma
+ * fecha enseñe siempre la misma tira, y cambiable si se quiere empezar por otra.
  */
-export const DEFAULT_COMIC_FEED = process.env.COMIC_FEED ?? 'https://www.comicsrss.com/rss/dilbert.rss'
+export const COMIC_ANCHOR = process.env.COMIC_ANCHOR ?? '2026-12-16'
 
-/** El feed de la viñeta es un XML pequeño; la imagen, unos cientos de kB. */
-export const COMIC_TIMEOUT_MS = Number(process.env.COMIC_TIMEOUT_MS ?? 15 * 1000)
-export const COMIC_MAX_BYTES = Number(process.env.COMIC_MAX_BYTES ?? 512 * 1024)
+/** Cada fecha del archivo se resuelve una vez y se guarda un mes: la Wayback va lenta. */
+export const COMIC_STRIP_TTL_MS = Number(process.env.COMIC_STRIP_TTL_MS ?? 30 * 24 * 60 * 60 * 1000)
+
+/** La viñeta del día, ya resuelta, se cachea media hora (y el panel pregunta cada 15 min). */
+export const COMIC_TTL_MS = Number(process.env.COMIC_TTL_MS ?? 30 * 60 * 1000)
+
+/** La Wayback Machine y assets.amuniversal.com pueden tardar: margen de sobra. */
+export const COMIC_ARCHIVE_TIMEOUT_MS = Number(process.env.COMIC_ARCHIVE_TIMEOUT_MS ?? 25 * 1000)
 export const COMIC_IMAGE_MAX_BYTES = Number(process.env.COMIC_IMAGE_MAX_BYTES ?? 8 * 1024 * 1024)
-
-
 
 /**
  * Fichero de cookies de Google (formato Netscape) para leer las ubicaciones

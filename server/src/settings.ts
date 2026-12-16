@@ -1,6 +1,6 @@
 import type { Db } from './db.js'
 import {
-  DEFAULT_COMIC_FEED,
+  COMIC_ANCHOR as DEFAULT_COMIC_ANCHOR,
   DEFAULT_HOME,
   DEFAULT_PLACE,
   DEFAULT_SCREEN_IDLE_MINUTES,
@@ -11,7 +11,7 @@ import {
 const PLACE_KEY = 'weather.place'
 const HOME_KEY = 'map.home'
 const SCREEN_IDLE_KEY = 'screen.idleMinutes'
-const COMIC_KEY = 'comic.feed'
+const COMIC_KEY = 'comic.anchor'
 
 /**
  * Dónde está casa, para el mapa: la referencia de «a 1,2 km de casa». Vive en la
@@ -163,52 +163,55 @@ export function parseScreenIdleMinutes(input: unknown): number {
 }
 
 /**
- * El feed de la viñeta del día. Es un ajuste del dispositivo, no del código: en una
- * casa querrán Dilbert y en otra cualquier otra tira, y cambiarlo no debe obligar a
- * tocar el repositorio. Sin ajuste, el feed de ejemplo (`DEFAULT_COMIC_FEED`).
+ * El ancla de la rotación de la viñeta (`comic.anchor`): el día que enseña la tira del
+ * 1989-04-16. Sin ajuste, la constante del código. Es un ajuste del dispositivo, así que
+ * la misma fecha enseña siempre la misma tira aunque el panel se reinicie.
  */
-export function getComicFeed(db: Db): string {
+export function getComicAnchor(db: Db): string {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(COMIC_KEY) as
     | { value: string }
     | undefined
 
-  if (!row) return DEFAULT_COMIC_FEED
+  if (!row) return DEFAULT_COMIC_ANCHOR
 
   try {
-    return parseComicFeed(JSON.parse(row.value))
+    return parseComicAnchor(JSON.parse(row.value))
   } catch {
-    return DEFAULT_COMIC_FEED
+    return DEFAULT_COMIC_ANCHOR
   }
 }
 
-export function setComicFeed(db: Db, input: unknown): string {
-  const feed = parseComicFeed(input)
+export function setComicAnchor(db: Db, input: unknown): string {
+  const anchor = parseComicAnchor(input)
   db.prepare(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-  ).run(COMIC_KEY, JSON.stringify(feed), Date.now())
-  return feed
+  ).run(COMIC_KEY, JSON.stringify(anchor), Date.now())
+  return anchor
 }
 
-/** Admite la URL suelta o el objeto `{feed}`. Solo http y https. */
-export function parseComicFeed(input: unknown): string {
+/** Admite la fecha suelta o el objeto `{anchor}`. Tiene que ser un día real, en YYYY-MM-DD. */
+export function parseComicAnchor(input: unknown): string {
   const raw =
-    typeof input === 'object' && input !== null ? (input as Record<string, unknown>).feed : input
+    typeof input === 'object' && input !== null ? (input as Record<string, unknown>).anchor : input
 
   if (typeof raw !== 'string' || !raw.trim()) {
-    throw new Error('comic.feed tiene que ser una URL')
+    throw new Error('comic.anchor tiene que ser una fecha YYYY-MM-DD')
   }
 
   const text = raw.trim()
-  let url: URL
-  try {
-    url = new URL(text)
-  } catch {
-    throw new Error('comic.feed no es una URL válida')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    throw new Error('comic.anchor tiene que tener la forma YYYY-MM-DD')
   }
 
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('comic.feed tiene que empezar por http o https')
+  const [year = 0, month = 1, day = 1] = text.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new Error(`comic.anchor no es una fecha real: ${text}`)
   }
 
   return text

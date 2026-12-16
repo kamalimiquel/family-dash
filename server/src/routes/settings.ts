@@ -2,7 +2,7 @@ import { Router } from 'express'
 import type { Db } from '../db.js'
 import {
   DEFAULT_AGENDA_TARGET,
-  DEFAULT_COMIC_FEED,
+  COMIC_ANCHOR as DEFAULT_COMIC_ANCHOR,
   DEFAULT_HOME,
   DEFAULT_NEWS_SOURCES,
   DEFAULT_PDF_SOURCE,
@@ -12,11 +12,11 @@ import {
 import { getNewsSources, setNewsSources } from '../news/sources.js'
 import { getPdfSource, setPdfSource } from '../pdf/source.js'
 import {
-  getComicFeed,
+  getComicAnchor,
   getHome,
   getPlace,
   getScreenIdleMinutes,
-  setComicFeed,
+  setComicAnchor,
   setHome,
   setPlace,
   setScreenIdleMinutes,
@@ -41,7 +41,7 @@ export function createSettingsRouter(db: Db): Router {
       agenda: getAgendaTarget(db),
       home: getHome(db),
       screen: { idleMinutes: getScreenIdleMinutes(db) },
-      comic: { feed: getComicFeed(db) },
+      comic: { anchor: getComicAnchor(db) },
       defaults: {
         place: DEFAULT_PLACE,
         news: DEFAULT_NEWS_SOURCES,
@@ -49,7 +49,7 @@ export function createSettingsRouter(db: Db): Router {
         agenda: DEFAULT_AGENDA_TARGET,
         home: DEFAULT_HOME,
         screen: { idleMinutes: DEFAULT_SCREEN_IDLE_MINUTES },
-        comic: { feed: DEFAULT_COMIC_FEED },
+        comic: { anchor: DEFAULT_COMIC_ANCHOR },
       },
     })
   })
@@ -101,7 +101,7 @@ export function createSettingsRouter(db: Db): Router {
       if (body.screen !== undefined) {
         answer.screen = { idleMinutes: setScreenIdleMinutes(db, body.screen) }
       }
-      if (body.comic !== undefined) answer.comic = { feed: setComicFeed(db, body.comic) }
+      if (body.comic !== undefined) answer.comic = { anchor: setComicAnchor(db, body.comic) }
       res.json(answer)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

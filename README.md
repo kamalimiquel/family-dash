@@ -481,33 +481,35 @@ el propio panel (`GET /api/portal`) con una autorización **suya**, guardada en 
 - **Si el portal no contesta**, se sigue enseñando la última respuesta buena (con la cifra atenuada):
   un panel de pared no puede quedarse en blanco por un fallo ajeno.
 
-### Fase 15 — la viñeta del día ✅
+### Fase 15 — la viñeta del día, del archivo de Dilbert ✅
 
-En el hueco donde estaba el menú (misma tarjeta, mismo tamaño, a la derecha del
-cuarto de los agentes en la fila de abajo) ahora se enseña **la viñeta del día**:
-la primera entrada del feed RSS de cómic que diga el dispositivo. Al tocarla se
-abre **a toda la anchura de la pantalla**, encima del panel y sin salir de la
-aplicación, **manteniendo la proporción**: el ancho lo manda la pantalla y el alto
-sale de la propia imagen (`height: auto`), con `max-height` como red para las
-tiras muy altas (las de domingo). Se cierra tocando fuera, con la barra «Cerrar»
-o con Escape.
+En el hueco donde estaba el menú (misma tarjeta, mismo tamaño, a la derecha del cuarto
+de los agentes en la fila de abajo) se enseña **una viñeta distinta cada día**, sacada
+del **archivo completo de Dilbert** (1989-04-16 → 2023-03-12). Al tocarla se abre **a
+toda la anchura de la pantalla**, encima del panel y sin salir de la aplicación,
+**manteniendo la proporción**: el ancho lo manda la pantalla y el alto sale de la propia
+imagen, con `max-height` como red para las tiras de domingo. Se cierra tocando fuera, con
+la barra «Cerrar» o con Escape.
 
-- **El feed es un ajuste del aparato**, como la localidad o las fuentes:
-  `PUT /api/settings` con `{"comic":{"feed":"https://…"}}`. Sin ajuste se usa el
-  valor de ejemplo del código (`DEFAULT_COMIC_FEED`), que es el feed de Dilbert de
-  comicsrss.
-- **La imagen la sirve el panel**, no el sitio de la viñeta (`GET /api/comic/image`):
-  así el kiosco solo habla con su servidor y la caché del navegador se rompe sola
-  cuando cambia la viñeta, porque la ruta lleva la huella de la imagen en `?v=`.
-- **Se cachea media hora** (`COMIC_TTL_MS`) y el panel vuelve a preguntar cada 15
-  minutos, así que la viñeta de mañana entra sola.
-- ⚠️ **No todos los feeds se actualizan.** El de Dilbert de comicsrss se quedó
-  congelado el **12 de marzo de 2023** (la tira dejó de distribuirse): el panel la
-  enseñará igual, pero siempre la misma. Para cambiar de tira basta el `PUT` de
-  arriba; por ejemplo `https://www.comicsrss.com/rss/zits.rss`,
-  `…/blondie.rss` o `…/mutts.rss`, que sí publican a diario.
+- **La rotación va en orden y no se repite hasta agotar el archivo**: el día del ancla
+  (`comic.anchor`, por defecto `2026-12-16`) enseña la primera tira de todas, **domingo
+  16 de abril de 1989**, y cada día avanza una; después de la última (2023-03-12) vuelve
+  a la primera. Son 12 384 días de archivo: más de 30 años de tiras sin repetir.
+- **Idea y constantes** de [rharish101/dilbert-viewer](https://github.com/rharish101/dilbert-viewer):
+  la primera y la última tira publicadas, y el método (pedir la página del día y sacar de
+  ella la imagen de `assets.amuniversal.com`). Como `dilbert.com` ya no sirve el archivo,
+  la página se pide a la **Wayback Machine**.
+- **Con `node:https`, no con `fetch`**: la Wayback contesta `429` a la huella TLS de
+  `fetch` (undici) con cualquier cabecera, y en cambio atiende a la de `node:https`. Se
+  sigue la redirección a mano y se reintenta si rate-limita.
+- **Cada fecha resuelta se cachea un mes** en SQLite (`comic:strip:<fecha>`) y la imagen
+  seis horas en memoria; la viñeta del día se cachea media hora y el panel pregunta cada
+  15 minutos. Si una fecha no tiene tira (el archivo tiene huecos), se busca el día más
+  cercano de la misma semana.
+- **La imagen la sirve el panel** (`GET /api/comic/image`), no el sitio de la viñeta, y la
+  ruta lleva la huella de la imagen en `?v=` para romper la caché del navegador.
 - El menú en PDF **sigue en el código** (`PdfWidget`, `/api/pdf`, el ajuste `pdf`):
-  volver a ponerlo es cambiar una línea de `App.tsx`.
+  devolverlo es cambiar una línea de `App.tsx`.
 
 ## Estructura
 
@@ -626,7 +628,7 @@ Family_dash/
 | GET | `/api/agents` | Los agentes de Hermes y en qué estado están (trabajando, esperando, durmiendo) |
 | GET | `/api/agents/events` | Los mismos datos **en directo, por SSE**: al conectar manda el estado completo y después solo los cambios |
 | POST | `/api/agents/state` | Avisa de un cambio: `state` ya masticado (`working`/`waiting`/`sleeping`) o `event` de Hermes, que se traduce aquí. Con `sessionId` el aviso es de una sesión (se agregan por máquina); sin él, del robot entero — **solo desde localhost**, o con el token del cuarto desde la LAN |
-| GET | `/api/comic` | La viñeta del día: título, fecha y URL de la imagen del feed |
+| GET | `/api/comic` | La viñeta que toca hoy en el archivo: fecha, título y URL de la imagen |
 | GET | `/api/comic/image` | La imagen de la viñeta, servida por el panel (con caché y ETag) |
 | GET | `/api/pdf` | Qué PDF hay en la carpeta compartida, con sus páginas y su versión |
 | GET | `/api/pdf/page/:n` | Una página ya rasterizada, en PNG |
