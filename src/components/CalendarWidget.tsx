@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import type { AgendaState } from '../hooks/useAgenda'
 import { LOCALE } from '../config'
 import type { CalendarEvent } from '../lib/types'
-import { formatDayLabel, formatTimeShort, horarioDeEvento } from '../lib/time'
+import { formatDayLabel, formatTimeShort, horarioDeEvento, toDayId } from '../lib/time'
+import { htmlSeguro } from '../lib/html'
 import { EventDialog } from './EventDialog'
 
 /** Cuánto tiene que moverse el dedo para que cuente como gesto y no como un roce. */
@@ -59,6 +60,10 @@ function diasDeLaSemana(offset: number): string[] {
 export function CalendarWidget({ state }: { state: AgendaState }) {
   const { events, status, reason, loading, error, receivedAt, refresh, weekOffset, moveWeek, goToday } = state
 
+  // «Hoy» sale de la fecha de la última respuesta de la agenda (que ya es un Date), no de un
+  // `new Date()` en pleno render: es puro y, como la agenda se refresca cada dos minutos, el
+  // tinte cambia solo al pasar la medianoche.
+  const hoy = receivedAt ? toDayId(receivedAt) : ''
   const dias = diasDeLaSemana(weekOffset)
   const porDia = new Map<string, CalendarEvent[]>()
   for (const event of events) {
@@ -143,8 +148,12 @@ export function CalendarWidget({ state }: { state: AgendaState }) {
       <ul className="calendar__days">
         {dias.map((dia) => {
           const delDia = porDia.get(dia) ?? []
+          const esHoy = dia === hoy
           return (
-            <li className="calendar__day-group" key={dia}>
+            <li
+              className={`calendar__day-group${esHoy ? ' calendar__day-group--hoy' : ''}`}
+              key={dia}
+            >
               <span className="calendar__day">{formatDayLabel(dia)}</span>
               {delDia.length === 0 ? (
                 <span className="calendar__vacio">sin citas</span>
@@ -159,8 +168,17 @@ export function CalendarWidget({ state }: { state: AgendaState }) {
                       >
                         <span className="calendar__time">{horarioDeEvento(event)}</span>
                         <span className="calendar__what">
-                          {event.title}
-                          {event.location && <span className="calendar__where">{event.location}</span>}
+                          {/* Google deja escribir etiquetas básicas en el evento: se pintan. */}
+                          <span
+                            className="calendar__event-title"
+                            dangerouslySetInnerHTML={{ __html: htmlSeguro(event.title) }}
+                          />
+                          {event.location && (
+                            <span
+                              className="calendar__where"
+                              dangerouslySetInnerHTML={{ __html: htmlSeguro(event.location) }}
+                            />
+                          )}
                         </span>
                       </button>
                     </li>

@@ -2365,3 +2365,26 @@
   from { opacity: 0; transform: translateY(10px) scale(0.985); }
   to { opacity: 1; transform: none; }
 }
+
+/* --- la agenda: separación entre días y el día de hoy --------------------- */
+
+/* Una línea fina entre días: con siete seguidos y varios sin citas, sin ella cuesta ver
+   dónde acaba uno y empieza el siguiente. */
+.calendar__day-group + .calendar__day-group {
+  border-top: 1px solid var(--line);
+  padding-top: 0.3em;
+}
+
+/* El día de hoy, con el azul pedido —10, 81, 135— al 28%: se ve dónde estás sin gritar. */
+.calendar__day-group--hoy {
+  margin-inline: -0.45em;
+  padding-inline: 0.45em;
+  border-radius: 10px;
+  background: rgba(10, 81, 135, 0.28);
+}
+
+/* El título va en su propio bloque para que el sitio quede debajo y el HTML de Google
+   (negritas, cursivas, saltos) se pinte dentro del renglón. */
+.calendar__event-title {
+  display: block;
+}

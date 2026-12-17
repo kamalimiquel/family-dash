@@ -69,7 +69,7 @@ export function mockEvents(_days = 7, from?: string): CalendarEvent[] {
       0, 18, 0, 19, 30,
       'Entrenamiento de baloncesto',
       'Pabellón municipal',
-      'Llevar la equipación azul y una botella de agua. Recogida a las 19:30 en la puerta principal.',
+      'Llevar la <em>equipación azul</em> y una botella de agua.<br>Salida desde el <b>pabellón</b>: <a href="https://example.com/mapa">ver el mapa</a>.',
     ),
     timed(0, 21, 0, 22, 30, 'Cena con los abuelos', null),
     {

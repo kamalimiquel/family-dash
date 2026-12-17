@@ -1,5 +1,6 @@
 import type { CalendarEvent } from '../lib/types'
 import { formatDayLabel, horarioDeEvento } from '../lib/time'
+import { htmlSeguro } from '../lib/html'
 
 /**
  * La ventana con el detalle de una cita.
@@ -27,15 +28,23 @@ export function EventDialog({ event, onClose }: { event: CalendarEvent; onClose:
           </button>
         </header>
 
-        <h3 className="evento__title">{event.title}</h3>
+        {/* El texto de Google puede traer <em>, <b>, <br>…: se pinta, saneado. */}
+        <h3 className="evento__title" dangerouslySetInnerHTML={{ __html: htmlSeguro(event.title) }} />
 
-        {event.location && <p className="evento__where">{event.location}</p>}
-        {event.description && <p className="evento__notes">{event.description}</p>}
+        {event.location && (
+          <p className="evento__where" dangerouslySetInnerHTML={{ __html: htmlSeguro(event.location) }} />
+        )}
+        {event.description && (
+          <p className="evento__notes" dangerouslySetInnerHTML={{ __html: htmlSeguro(event.description) }} />
+        )}
 
         <footer className="evento__foot">
-          {/* «primary» es el nombre técnico del calendario de Google: no se enseña. */}
+          {/* «primary» y las direcciones @group.calendar.google.com son nombres técnicos:
+              no se enseñan. Solo un nombre de verdad (p. ej. «Familiar»). */}
           <span className="evento__calendar">
-            {event.calendar && event.calendar !== 'primary' ? event.calendar : ''}
+            {event.calendar && event.calendar !== 'primary' && !event.calendar.includes('@')
+              ? event.calendar
+              : ''}
           </span>
           <span className="evento__hint">toca fuera para cerrar</span>
         </footer>
