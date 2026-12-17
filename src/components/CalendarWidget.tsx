@@ -1,11 +1,9 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { AgendaState } from '../hooks/useAgenda'
 import { LOCALE } from '../config'
 import type { CalendarEvent } from '../lib/types'
-import { formatDayLabel, formatTimeShort } from '../lib/time'
-
-/** Cuántos eventos se enseñan de golpe: el resto no cabe en la pantalla. */
-const MAX_EVENTS = 8
+import { formatDayLabel, formatTimeShort, horarioDeEvento } from '../lib/time'
+import { EventDialog } from './EventDialog'
 
 /** Cuánto tiene que moverse el dedo para que cuente como gesto y no como un roce. */
 const DESLIZAMIENTO_MINIMO = 36
@@ -16,9 +14,6 @@ const REASON_TEXT: Record<string, string> = {
   google_not_connected: 'Conecta tu cuenta de Google para ver la agenda',
   invalid_grant: 'La autorización caducó: hay que volver a conectar la cuenta',
 }
-
-const eventTime = (event: CalendarEvent): string =>
-  event.allDay ? 'Todo el día' : event.start.slice(11, 16)
 
 /** «20 oct – 26 oct», para saber qué semana se está viendo cuando no es la de hoy. */
 function rangoDeLaSemana(offset: number): string {
@@ -31,38 +26,48 @@ function rangoDeLaSemana(offset: number): string {
   return `${formato.format(desde)} – ${formato.format(hasta)}`
 }
 
-interface DayGroup {
-  day: string
-  events: CalendarEvent[]
-}
-
-function groupByDay(events: CalendarEvent[]): DayGroup[] {
-  const groups: DayGroup[] = []
-  for (const event of events) {
-    const last = groups[groups.length - 1]
-    if (last && last.day === event.day) last.events.push(event)
-    else groups.push({ day: event.day, events: [event] })
+/**
+ * Los **siete días** de la semana que se está viendo, empiece hoy o no. La agenda enseña la
+ * semana entera aunque no haya nada apuntado: saber que el jueves está libre también es
+ * información, y una lista que cambia de largo según lo que haya se lee peor.
+ */
+function diasDeLaSemana(offset: number): string[] {
+  const dos = (n: number) => String(n).padStart(2, '0')
+  const dias: string[] = []
+  for (let i = 0; i < 7; i++) {
+    const dia = new Date()
+    dia.setDate(dia.getDate() + offset * 7 + i)
+    dias.push(`${dia.getFullYear()}-${dos(dia.getMonth() + 1)}-${dos(dia.getDate())}`)
   }
-  return groups
+  return dias
 }
 
 /**
- * Widget 3: los próximos eventos del calendario.
+ * Widget 3: la agenda de la semana.
  *
- * La agenda se pasa de semana deslizando el dedo por encima: **a la izquierda, la semana
- * siguiente; a la derecha, la anterior** (el mismo sentido que los titulares). Mientras no
- * sea la semana de hoy, la cabecera lo dice y aparece un botón para volver.
+ * Se pasa de semana deslizando el dedo por encima: **a la izquierda, la siguiente; a la
+ * derecha, la anterior** (el mismo sentido que los titulares). Mientras no sea la semana de
+ * hoy, la cabecera lo dice y aparece un botón para volver.
  *
- * El gesto se queda con el puntero (`setPointerCapture`), así que sigue contando aunque el
- * dedo acabe fuera de la tarjeta, que es lo normal al deslizar hasta el borde. Y con
- * `touch-action: pan-y` el desplazamiento de dentro de la agenda (vertical) se sigue
- * llevando el navegador: nosotros solo nos quedamos el horizontal.
+ * **Siempre están los siete días.** Los que no tienen citas se quedan, con un «sin citas» en
+ * gris. Tocar una cita abre su detalle en primer plano (`EventDialog`).
+ *
+ * El gesto se queda con el puntero al soltar, así que sigue contando aunque el dedo acabe
+ * fuera de la tarjeta. Con `touch-action: pan-y` el desplazamiento vertical de dentro se lo
+ * sigue llevando el navegador: nosotros solo nos quedamos el horizontal.
  */
 export function CalendarWidget({ state }: { state: AgendaState }) {
   const { events, status, reason, loading, error, receivedAt, refresh, weekOffset, moveWeek, goToday } = state
 
-  const groups = groupByDay(events.slice(0, MAX_EVENTS))
-  const hidden = Math.max(events.length - MAX_EVENTS, 0)
+  const dias = diasDeLaSemana(weekOffset)
+  const porDia = new Map<string, CalendarEvent[]>()
+  for (const event of events) {
+    const lista = porDia.get(event.day)
+    if (lista) lista.push(event)
+    else porDia.set(event.day, [event])
+  }
+
+  const [abierto, setAbierto] = useState<CalendarEvent | null>(null)
 
   const hint = reason
     ? (REASON_TEXT[reason.error] ?? reason.message)
@@ -127,7 +132,7 @@ export function CalendarWidget({ state }: { state: AgendaState }) {
             aria-label="Actualizar el calendario y las tareas"
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-              <path d="M20 11a8 8 0 1 0-2.6 5.9M20 5.5V11h-5.5" />
+              <path d="M20 11a8 8 0 1 0 -2.6 5.9M20 5.5V11h-5.5" />
             </svg>
           </button>
         </div>
@@ -135,38 +140,37 @@ export function CalendarWidget({ state }: { state: AgendaState }) {
 
       {hint && <p className="calendar__hint card-hint">{hint}</p>}
 
-      {groups.length > 0 && (
-        <ul className="calendar__days">
-          {groups.map((group) => (
-            <li className="calendar__day-group" key={group.day}>
-              <span className="calendar__day">{formatDayLabel(group.day)}</span>
-              <ul className="calendar__events">
-                {group.events.map((event) => (
-                  <li className="calendar__event" key={event.id}>
-                    <span className="calendar__time">{eventTime(event)}</span>
-                    <span className="calendar__what">
-                      {event.title}
-                      {event.location && <span className="calendar__where">{event.location}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+      <ul className="calendar__days">
+        {dias.map((dia) => {
+          const delDia = porDia.get(dia) ?? []
+          return (
+            <li className="calendar__day-group" key={dia}>
+              <span className="calendar__day">{formatDayLabel(dia)}</span>
+              {delDia.length === 0 ? (
+                <span className="calendar__vacio">sin citas</span>
+              ) : (
+                <ul className="calendar__events">
+                  {delDia.map((event) => (
+                    <li className="calendar__event" key={event.id}>
+                      <button
+                        type="button"
+                        className="calendar__evento"
+                        onClick={() => setAbierto(event)}
+                      >
+                        <span className="calendar__time">{horarioDeEvento(event)}</span>
+                        <span className="calendar__what">
+                          {event.title}
+                          {event.location && <span className="calendar__where">{event.location}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
-          ))}
-        </ul>
-      )}
-
-      {groups.length === 0 && !hint && (
-        <p className="calendar__empty card-empty">
-          {weekOffset === 0 ? 'Nada apuntado estos días' : 'Nada apuntado esa semana'}
-        </p>
-      )}
-
-      {hidden > 0 && (
-        <p className="calendar__more card-more">
-          y {hidden} evento{hidden === 1 ? '' : 's'} más
-        </p>
-      )}
+          )
+        })}
+      </ul>
 
       <footer className={`calendar__foot card-foot${stale ? ' card-foot--warn' : ''}`}>
         <span className="calendar__status">
@@ -178,6 +182,8 @@ export function CalendarWidget({ state }: { state: AgendaState }) {
           </span>
         )}
       </footer>
+
+      {abierto && <EventDialog event={abierto} onClose={() => setAbierto(null)} />}
     </section>
   )
 }

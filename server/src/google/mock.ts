@@ -47,6 +47,7 @@ export function mockEvents(_days = 7, from?: string): CalendarEvent[] {
     endMinute: number,
     title: string,
     location: string | null = null,
+    description: string | null = null,
   ): CalendarEvent => {
     const start = dayAt(offsetDays, startHour, startMinute, base)
     const end = dayAt(offsetDays, endHour, endMinute, base)
@@ -58,12 +59,18 @@ export function mockEvents(_days = 7, from?: string): CalendarEvent[] {
       allDay: false,
       day: dayIso(start),
       location,
+      description,
       calendar: 'primary',
     }
   }
 
   return [
-    timed(0, 18, 0, 19, 30, 'Entrenamiento de baloncesto', 'Pabellón municipal'),
+    timed(
+      0, 18, 0, 19, 30,
+      'Entrenamiento de baloncesto',
+      'Pabellón municipal',
+      'Llevar la equipación azul y una botella de agua. Recogida a las 19:30 en la puerta principal.',
+    ),
     timed(0, 21, 0, 22, 30, 'Cena con los abuelos', null),
     {
       id: 'mock-allday',
@@ -73,6 +80,7 @@ export function mockEvents(_days = 7, from?: string): CalendarEvent[] {
       allDay: true,
       day: dayIso(allDayTomorrow),
       location: null,
+      description: 'No hay clase: el colegio está cerrado.',
       calendar: 'primary',
     },
     timed(1, 17, 30, 19, 0, 'Cumpleaños de Laia', 'Parque de la canal'),

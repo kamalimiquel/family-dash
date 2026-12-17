@@ -2229,3 +2229,139 @@
 .widget--calendar {
   touch-action: pan-y;
 }
+
+/* --- la agenda, siempre con los siete días ------------------------------- */
+
+/* Con siete días fijos y varias citas en algunos, no siempre cabe todo: la lista se desliza
+   dentro de su tarjeta (sin barra visible). Esconder días es peor que dejar deslizar. */
+.calendar__days {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.calendar__days::-webkit-scrollbar {
+  display: none;
+}
+
+/* Un día sin citas se queda, en gris: saber que el jueves está libre también es información. */
+.calendar__vacio {
+  color: var(--ink-faint);
+  font-size: var(--t-body);
+  font-style: italic;
+}
+
+/* La cita entera es un botón: en una pantalla táctil, el blanco es todo el renglón. */
+.calendar__evento {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7em;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.calendar__evento:active {
+  opacity: 0.7;
+}
+
+/* --- la ventana con el detalle de una cita ------------------------------- */
+
+.evento-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 5vmin;
+  background: rgba(4, 6, 16, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: evento-fondo-in 160ms ease both;
+}
+
+.evento {
+  width: min(620px, 100%);
+  max-height: 78vh;
+  overflow-y: auto;
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--card-pad);
+  border-radius: var(--card-radius);
+  border: 1px solid var(--card-border);
+  background: linear-gradient(158deg, rgba(24, 27, 52, 0.98), rgba(12, 14, 30, 0.98));
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+  animation: evento-in 180ms ease both;
+}
+
+.evento__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.evento__when {
+  font-size: var(--t-meta);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.evento__close {
+  width: 2.2em;
+  height: 2.2em;
+  border-radius: 50%;
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font-size: var(--t-body);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.evento__title {
+  margin: 0;
+  font-size: var(--t-title);
+  line-height: 1.15;
+}
+
+.evento__where {
+  margin: 0;
+  font-size: var(--t-lead);
+  color: var(--ink-soft);
+}
+
+.evento__notes {
+  margin: 0;
+  font-size: var(--t-body);
+  line-height: 1.45;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.evento__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--line);
+  font-size: var(--t-meta);
+  color: var(--ink-faint);
+}
+
+@keyframes evento-fondo-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes evento-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}

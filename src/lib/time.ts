@@ -1,4 +1,5 @@
 import { LOCALE } from '../config'
+import type { CalendarEvent } from './types'
 
 const pad = (value: number): string => value.toString().padStart(2, '0')
 
@@ -111,4 +112,12 @@ export function formatDueLabel(due: string | null, today: Date = new Date()): st
   if (diff < 0) return 'vencida'
   const date = parseIsoDate(due)
   return new Intl.DateTimeFormat(LOCALE, { weekday: 'short' }).format(date).replace(/\.$/, '')
+}
+
+/** «18:00 – 19:30», o «Todo el día», para una cita del calendario. */
+export function horarioDeEvento(event: CalendarEvent): string {
+  if (event.allDay) return 'Todo el día'
+  const desde = event.start.slice(11, 16)
+  const hasta = event.end?.slice(11, 16) ?? null
+  return hasta ? `${desde} – ${hasta}` : desde
 }

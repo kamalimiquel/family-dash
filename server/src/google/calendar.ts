@@ -19,6 +19,8 @@ export interface CalendarEvent {
   /** `YYYY-MM-DD` local del evento: es lo que usa la UI para agrupar por día. */
   day: string
   location: string | null
+  /** Notas del evento tal cual las escribió quien lo creó (puede ser null). */
+  description: string | null
   calendar: string | null
 }
 
@@ -31,6 +33,7 @@ interface GoogleEvent {
   id?: string
   summary?: string
   location?: string
+  description?: string
   status?: string
   start?: GoogleEventDateTime
   end?: GoogleEventDateTime
@@ -104,6 +107,7 @@ export function normalizeEvent(event: GoogleEvent, calendar: string | null): Cal
     allDay,
     day,
     location: event.location?.trim() || null,
+    description: event.description?.trim() || null,
     calendar,
   }
 }
@@ -129,7 +133,7 @@ export async function fetchEvents(db: Db, options: FetchEventsOptions = {}): Pro
   url.searchParams.set('singleEvents', 'true') // expande los recurrentes
   url.searchParams.set('orderBy', 'startTime')
   url.searchParams.set('maxResults', String(max))
-  url.searchParams.set('fields', 'items(id,summary,location,status,start,end)')
+  url.searchParams.set('fields', 'items(id,summary,description,location,status,start,end)')
 
   const data = await googleFetch<GoogleEventList>(db, url.toString())
 

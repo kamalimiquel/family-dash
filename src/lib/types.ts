@@ -97,6 +97,8 @@ export interface CalendarEvent {
   /** `YYYY-MM-DD` del día al que pertenece el evento. */
   day: string
   location: string | null
+  /** Notas del evento; en la ventana de detalle es lo que se enseña debajo. */
+  description: string | null
   calendar: string | null
 }
 
